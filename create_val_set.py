@@ -1,4 +1,5 @@
 from data import *
+from data.voc0712 import *
 from utils.augmentations import SSDAugmentation
 from layers.modules import MultiBoxLoss
 from ssd import build_ssd
@@ -17,12 +18,15 @@ num_samples = 7200  # 24 classes × 50 models × 6 rotations = 7200 samples
 
 # Manually create list_IDs with 50 models per class
 list_IDs = []
-for class_id in range(24):          # 24 classes (0 to 23)
-    for model_num in range(1, 51):  # 50 models per class (1 to 50)
-        model_id = f"{class_id}_{model_num}"
+for class_id in range(24):
+    for model_num in range(1, 51):
+        # Add full path and .binvox extension
+        model_id = f"data/FNSet/{class_id}_{model_num}.binvox"
         list_IDs.append(model_id)
 
-DIR = 'data/ValTestSet/'  # New folder for validation data
+DIR = 'data/ValSet/'  # New folder for validation data
+if not os.path.exists(DIR):
+    os.makedirs(DIR)
 start_counter = 0         # Start saving from 0.png/.npy
 # =======================================================
 
@@ -41,11 +45,11 @@ os.makedirs(DIR, exist_ok=True)
 
 print(f"Starting from counter: {start_counter}")
 
-# Load model metadata
+# Load model metadata from CSV
 print("\nLoading model metadata from CSV...")
-with open('data/minfo.csv', mode='r') as infile:
+with open('data/minfo_test.csv', mode='r') as infile:
     reader = csv.reader(infile)
-    list_size = {rows[0]:int(rows[1]) for rows in reader}
+    list_size = {rows[0]: int(rows[1]) for rows in reader}
 
 # Initialize GPU memory pool
 print("\nInitializing GPU memory pool...")

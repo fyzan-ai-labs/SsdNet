@@ -25,6 +25,7 @@ import cupy as cp
 import os
 from pathlib import Path
 import matplotlib.pyplot as plt
+from scipy.ndimage import zoom
 
 #VOC_CLASSES = (  # always index 0
 #    'aeroplane', 'bicycle', 'bird', 'boat',
@@ -261,25 +262,28 @@ def achieve_random_model(list_IDs, list_size, grid_size=128):
 
 
     
-def create_img(obj3d, rotation, grayscale=False, grid_size=64):
+def create_img(obj3d, rotation, grid_size=128):
     """Create an image from 3D object data using GPU acceleration
     Args:
         obj3d: 3D object data
         rotation: rotation angle
-        grayscale: whether to create grayscale image
         grid_size: size of the grid (64 or 128)
     """
+    scale_factor = grid_size / obj3d.data.shape[0]
+    scaled_data = zoom(obj3d.data, (scale_factor,)*3, order=1)
+    scaled_data = (scaled_data - 0.5) / 255.0
+    
     # Move data to GPU if not already there
-    if not isinstance(obj3d, cp.ndarray):
-        obj3d = cp.asarray(obj3d)
+    if not isinstance(scaled_data, cp.ndarray):
+        scaled_data = cp.asarray(scaled_data)
     
     # If input is 64 grid but we need 128, upsample it
-    if obj3d.shape[0] == 64 and grid_size == 128:
+    if scaled_data.shape[0] == 64 and grid_size == 128:
         # Use GPU for upsampling - more efficient than loops
-        obj3d_128 = cp.repeat(cp.repeat(cp.repeat(obj3d, 2, axis=0), 2, axis=1), 2, axis=2)
-        cursample = obj3d_128
+        scaled_data_128 = cp.repeat(cp.repeat(cp.repeat(scaled_data, 2, axis=0), 2, axis=1), 2, axis=2)
+        cursample = scaled_data_128
     else:
-        cursample = obj3d.copy()
+        cursample = scaled_data.copy()
     
     cursample = rotate_sample(cursample, rotation)
     
@@ -301,12 +305,7 @@ def create_img(obj3d, rotation, grayscale=False, grid_size=64):
     else:
         flag = True
                     
-    if not grayscale:
-        # Use GPU for stacking
-        img = cp.stack((img0, img0, img0), axis=2)
-    else:
-        img = img0
-    
+    img = cp.stack((img0, img0, img0), axis=2)
     img = img * 255
     
     # Move result back to CPU for matplotlib
@@ -413,6 +412,7 @@ class VOCDetection(data.Dataset):
     """
 
     def __init__(self, list_IDs = None, transform=None, phase = 'train'):
+        print(f"\nInitializing VOCDetection dataset in {phase} phase")
         
         self.transform = transform
         self.list_IDs = list_IDs
@@ -420,17 +420,15 @@ class VOCDetection(data.Dataset):
         
         if phase == 'test':
             self.num_samples = len(list_IDs)*6
-            #self.is_test = True
+            print(f"Test phase: {len(list_IDs)} models with 6 rotations each = {self.num_samples} total samples")
         elif phase == 'val':
             self.DIR = 'data/ValSet/'
             self.num_samples = int(len([name for name in os.listdir(self.DIR) if os.path.isfile(os.path.join(self.DIR, name))])/2)
-            
+            print(f"Validation phase: Found {self.num_samples} samples in {self.DIR}")
         elif phase == 'train':
             self.DIR = 'data/TrSet/'
             self.num_samples = int(len([name for name in os.listdir(self.DIR) if os.path.isfile(os.path.join(self.DIR, name))])/2)
-            
-            #self.num_samples = 143469
-            #self.is_test = False
+            print(f"Training phase: Found {self.num_samples} samples in {self.DIR}")
         
 #        with open('data/minfo.csv', mode='r') as infile:
 #            reader = csv.reader(infile)
@@ -470,19 +468,17 @@ class VOCDetection(data.Dataset):
 
                 
                 filename2 = self.DIR+str(random.randint(0,self.num_samples-1))
+                if idx % 100 == 0:  # Print every 100th sample to avoid too much output
+                    print(f"\nData augmentation: Combining sample {idx} with random sample from {filename2}")
+                    print(f"Original target shape: {target.shape}")
+                
                 img2 = plt.imread(filename2+'.png',format='grayscale')
                 target2=np.load(filename2+'.npy')
-                    
                 img2 = img2[:,:,:3]
                 
                 target = np.concatenate((target,target2),axis=0)
-                
-#                org_img = img[:,:,0]/255
-#                tmp = np.ones((66,66))
-#                tmp[1:65,1:65] = org_img
-#                fig, ax = plt.subplots(ncols=1, nrows=1, figsize=(6, 6))
-#                ax.imshow(tmp, cmap='gray', vmin=0, vmax=1)
-#                plt.show()
+                if idx % 100 == 0:  # Print every 100th sample
+                    print(f"Combined target shape after augmentation: {target.shape}")
                 
                 img = np.maximum(img,img2)
                 
@@ -505,7 +501,6 @@ class VOCDetection(data.Dataset):
                 
             
             img, boxes, labels = self.transform(img, target[:, :5], target[:, 5])
-            
             self.cur_model_label = np.hstack((boxes, np.expand_dims(labels, axis=1)))
         
             

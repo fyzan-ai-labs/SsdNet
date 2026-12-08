@@ -24,7 +24,7 @@ for class_id in range(24):
         model_id = f"data/FNSet/{class_id}_{model_num}.binvox"
         list_IDs.append(model_id)
 
-DIR = 'data/TestSet/'  # Save to a new folder to avoid conflicts
+DIR = 'data/TrSet/'  # Save to a new folder to avoid conflicts
 start_counter = 0      # Start saving from 0.png and 0.npy
 # =======================================================
 

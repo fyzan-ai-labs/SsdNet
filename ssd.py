@@ -33,6 +33,8 @@ class SSD(nn.Module):
         self.priorbox = PriorBox(self.cfg)
         with torch.no_grad():
             self.priors = self.priorbox.forward()
+            if torch.cuda.is_available():
+                self.priors = self.priors.cuda()
         self.size = size
         
         #
@@ -141,11 +143,15 @@ class SSD(nn.Module):
         #print('prior shape:',self.priors.shape)
         
         if phase == "test":
-            output = self.detect(
+            output = self.detect.apply(
                 loc.view(loc.size(0), -1, 5),                   # loc preds
-                self.softmax(conf.view(conf.size(0), -1,
-                             self.num_classes)),                # conf preds
-                self.priors.type(type(x.data))                  # default boxes
+                self.softmax(conf.view(conf.size(0), -1, self.num_classes)),  # conf preds
+                self.priors,                  # default boxes
+                self.num_classes,
+                self.detect.top_k,
+                self.detect.nms_thresh,
+                self.detect.conf_thresh,
+                self.detect.variance
             )
         else:
             output = (
@@ -159,10 +165,20 @@ class SSD(nn.Module):
         other, ext = os.path.splitext(base_file)
         if ext == '.pkl' or '.pth':
             print('Loading weights into state dict...')
-#            self.load_state_dict(torch.load(base_file,
-#                                 map_location=lambda storage, loc: storage),strict=False)
+            device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
             
-            checkpoint = torch.load(base_file)
+            # Load checkpoint to CPU first to avoid device mismatch
+            checkpoint = torch.load(base_file, map_location='cpu', weights_only=True)
+            
+            # Move model to appropriate device
+            self.to(device)
+            
+            # Convert state dict device if needed
+            if isinstance(checkpoint, dict):
+                # Move checkpoint tensors to the appropriate device
+                for k, v in checkpoint.items():
+                    if isinstance(v, torch.Tensor):
+                        checkpoint[k] = v.to(device)
             
             if remove_layers:
                 del checkpoint['loc.0.weight']
@@ -267,30 +283,28 @@ base = {
     '512': [],
 }
 extras = {
-    '64': [256, 'S', 512, 128, 'S', 256, 128, 256, 128, 256],
-    '128': [256, 'S', 512, 128, 'S', 256, 128, 256, 128, 256],
+    '64': [256, 'S', 512, 128, 'S', 256],
+    '128': [256, 'S', 512, 128, 'S', 256],
     '300': [256, 'S', 512, 128, 'S', 256, 128, 256, 128, 256],
     '512': [],
 }
 mbox = {
     '64': [6, 6, 6, 6, 6, 6], 
-    '128': [6, 6, 6, 6, 6, 6], 
+    '128': [6, 6, 6, 6, 6, 6],
     '300': [4, 6, 6, 6, 4, 4],  # number of boxes per feature map location
     '512': [],
 }
 
 
-def build_ssd(size=128, num_classes=21):  
-    """Builds an SSD model
-    Args:
-        phase: train or test
-        size: input image size
-        num_classes: number of classes
-    """
-    if size != 128:  
-        print("Error: Sorry only size 128 is supported currently!")  
-        return
-
-    return SSD(size, *multibox(vgg(base[str(size)], 3),
-                                add_extras(extras[str(size)], 1024),
-                                mbox[str(size)], num_classes), num_classes)
+def build_ssd(size=64, num_classes=21):
+#    if phase != "test" and phase != "train":
+#        print("ERROR: Phase: " + phase + " not recognized")
+#        return
+#    if size != 64:
+#        print("ERROR: You specified size " + repr(size) + ". However, " +
+#              "currently only SSD (size=64) is supported!")
+#        return
+    base_, extras_, head_ = multibox(vgg(base[str(size)], 3),
+                                     add_extras(extras[str(size)], 1024),
+                                     mbox[str(size)], num_classes)
+    return SSD(size, base_, extras_, head_, num_classes)

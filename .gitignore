@@ -4,3 +4,18 @@
 /data/__pycache__
 *.pyc
 /data/TestSet
+/data/ValSet
+
+# safety: never commit secrets or heavy artifacts
+.env
+.env.*
+!.env.example
+!.env.sample
+*.pem
+node_modules/
+__pycache__/
+.venv/
+venv/
+SsdNet/
+weights/
+logs/
